@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Milky Way & Solar System Explorer</title>
+<style>
+:root{--bg:#05080f;--fg:#dfe9f5;--dim:#7b8ba3;--acc:#4fc3f7;--line:#1c2a3f;--panel:rgba(10,16,28,.82)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:Inter,Helvetica,Arial,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;display:block;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+.top{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:18px;padding:14px 20px;background:linear-gradient(#05080fe6,transparent);pointer-events:none;z-index:2}
+.top>*{pointer-events:auto}
+.brand{font-size:12px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;margin-right:auto}
+.brand small{display:block;color:var(--dim);font-weight:400;letter-spacing:.08em;font-size:11px;margin-top:2px}
+button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);padding:7px 14px;border-radius:4px;font-size:12px;letter-spacing:.06em;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);border-color:var(--acc);color:#02131c}
+.panel{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 16px;font-size:13px;line-height:1.5;z-index:2;backdrop-filter:blur(6px)}
+#info{right:20px;top:72px;width:280px}
+#info h3{margin:0 0 6px;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--acc)}
+#info p{margin:0;color:#b8c6d9}
+#readout{left:20px;top:72px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--dim);line-height:1.8}
+#readout b{color:var(--fg);font-weight:500}
+#legend{left:20px;bottom:96px;display:flex;flex-wrap:wrap;gap:6px;max-width:440px;z-index:2}
+#legend button{padding:5px 10px;font-size:11px}
+#timeline{position:fixed;left:20px;right:20px;bottom:22px;z-index:2}
+#timeline .row{display:flex;justify-content:space-between;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--dim);margin-bottom:6px}
+#timeline .row b{color:var(--fg);font-weight:500}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.lbl{position:fixed;transform:translate(-50%,-150%);font-size:11px;letter-spacing:.06em;color:#cfe6ff;white-space:nowrap;pointer-events:none;text-shadow:0 0 6px #000;z-index:1}
+.lbl.sun{color:#ffd166}
+.lbl.earth{color:#7dd3fc}
+.note{position:fixed;bottom:4px;right:20px;font-size:10px;color:#4b5a70;z-index:1}
+@media (max-width:700px){#info{left:12px;right:12px;width:auto;top:auto;bottom:150px}#readout{top:70px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+
+<div class="top">
+  <div class="brand">Milky Way Explorer<small>Sky view · Solar system</small></div>
+  <button id="btnGal" class="on">Galaxy</button>
+  <button id="btnSol">Solar system</button>
+  <button id="btnReset">Reset view</button>
+</div>
+
+<div id="readout" class="panel"></div>
+
+<div id="info" class="panel"><h3 id="infoTitle"></h3><p id="infoBody"></p></div>
+
+<div id="legend"></div>
+
+<div id="timeline" class="panel">
+  <div class="row"><span>Date</span><span><b id="dateLabel"></b></span></div>
+  <input id="time" type="range" min="-200" max="200" step="0.01" value="0">
+</div>
+
+<div class="note">Star field is illustrative. Planet positions use approximate circular orbits.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setClearColor(0x05080f, 1);
+
+  const cam = new THREE.PerspectiveCamera(50, 1, 0.01, 2000);
+  const orbit = { theta: 0.6, phi: 1.0, dist: 26, target: new THREE.Vector3() };
+  let focusObj = null;
+
+  function resize() {
+    renderer.setSize(innerWidth, innerHeight);
+    cam.aspect = innerWidth / innerHeight;
+    cam.updateProjectionMatrix();
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  // ---------- Orbit controls (drag to rotate, wheel to zoom) ----------
+  let dragging = false, lx = 0, ly = 0;
+  canvas.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointerup', () => dragging = false);
+  canvas.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    orbit.theta -= (e.clientX - lx) * 0.005;
+    orbit.phi = Math.min(Math.max(orbit.phi - (e.clientY - ly) * 0.005, 0.05), Math.PI - 0.05);
+    lx = e.clientX; ly = e.clientY;
+  });
+  canvas.addEventListener('wheel', e => {
+    orbit.dist = Math.min(Math.max(orbit.dist * (1 + e.deltaY * 0.0012), 0.4), 400);
+    e.preventDefault();
+  }, { passive: false });
+
+  function updateCamera() {
+    const { theta, phi, dist, target } = orbit;
+    cam.position.set(
+      target.x + dist * Math.sin(phi) * Math.sin(theta),
+      target.y + dist * Math.cos(phi),
+      target.z + dist * Math.sin(phi) * Math.cos(theta)
+    );
+    cam.lookAt(target);
+  }
+
+  // ---------- Scenes ----------
+  const galaxy = new THREE.Scene();
+  const solar = new THREE.Scene();
+  const galGroup = new THREE.Group();
+  galaxy.add(galGroup);
+
+  const gauss = () => {
+    let u = 0, v = 0;
+    while (!u) u = Math.random();
+    while (!v) v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  };
+
+  // Procedural spiral galaxy (units: kiloparsecs, roughly). Replace with a Gaia subset later.
+  const N = 40000, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+  const warm = [1, 0.82, 0.58], cool = [0.72, 0.86, 1];
+  for (let i = 0; i < N; i++) {
+    let x, y, z, c;
+    if (i < N * 0.22) { // bulge
+      const r = Math.abs(gauss()) * 1.3;
+      const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1);
+      x = r * Math.sin(ph) * Math.cos(th);
+      y = r * Math.cos(ph) * 0.6;
+      z = r * Math.sin(ph) * Math.sin(th);
+      c = warm;
+    } else { // spiral disk with two arms
+      const r = 2 + Math.pow(Math.random(), 0.8) * 12;
+      const arm = Math.floor(Math.random() * 2) * Math.PI;
+      const th = arm + Math.log(r) * 2.6 + gauss() * 0.25 * (1 + r / 8);
+      x = r * Math.cos(th);
+      z = r * Math.sin(th);
+      y = gauss() * 0.12 * (1 + r / 10);
+      c = Math.random() < 0.6 ? cool : warm;
+    }
+    pos.set([x, y, z], i * 3);
+    const k = 0.55 + Math.random() * 0.45;
+    col.set([c[0] * k, c[1] * k, c[2] * k], i * 3);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  starGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+    size: 0.07, vertexColors: true, transparent: true, opacity: 0.9,
+    depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true
+  }));
+  galGroup.add(stars);
+
+  // Sun position (about 8.2 kpc, roughly 26,000 light-years, from the galactic center)
+  const sunGal = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 16),
+    new THREE.MeshBasicMaterial({ color: 0xffd166 }));
+  sunGal.position.set(8.2, 0.02, 0);
+  galGroup.add(sunGal);
+
+  const gcMesh = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12),
+    new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  galGroup.add(gcMesh);
+
+  // Solar system (units: AU; sizes and Moon distance are exaggerated for visibility)
+  solar.add(new THREE.AmbientLight(0xffffff, 0.25));
+  const sunLight = new THREE.PointLight(0xfff1d0, 2.2, 0, 0);
+  solar.add(sunLight);
+  const sunSolar = new THREE.Mesh(new THREE.SphereGeometry(0.35, 32, 32),
+    new THREE.MeshBasicMaterial({ color: 0xffd166 }));
+  solar.add(sunSolar);
+
+  // [name, semi-major axis (AU), orbital period (years), approx. longitude at 2000 (deg), visual radius, color]
+  const planetData = [
+    ['Mercury', 0.387, 0.241, 252, 0.06, 0x9a8f84],
+    ['Venus',   0.723, 0.615, 181, 0.09, 0xd9b98a],
+    ['Earth',   1.000, 1.000, 100, 0.10, 0x3b82f6],
+    ['Mars',    1.524, 1.881, 355, 0.08, 0xc1502e],
+    ['Jupiter', 5.203, 11.86,  34, 0.25, 0xd8b58c],
+    ['Saturn',  9.537, 29.46,  50, 0.22, 0xe3cf9f],
+    ['Uranus',  19.19, 84.01, 314, 0.15, 0x9ed9e0],
+    ['Neptune', 30.07, 164.8, 304, 0.15, 0x3f5fd9]
+  ];
+  const planets = {};
+  const orbitRings = [];
+  for (const [name, a, T, L0, r, color] of planetData) {
+    const ring = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(
+        Array.from({ length: 160 }, (_, i) => {
+          const t = (i / 160) * Math.PI * 2;
+          return new THREE.Vector3(a * Math.cos(t), 0, a * Math.sin(t));
+        })),
+      new THREE.LineBasicMaterial({ color: 0x1c2a3f, transparent: true, opacity: 0.8 }));
+    solar.add(ring);
+    const pivot = new THREE.Group();
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 24),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
+    mesh.position.x = a;
+    pivot.add(mesh);
+    solar.add(pivot);
+    planets[name] = { pivot, mesh, a, T, L0, r };
+  }
+
+  // Earth extras: a Moon and a soft halo to mark the only known living world
+  const earth = planets.Earth;
+  const moonPivot = new THREE.Group();
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 16),
+    new THREE.MeshStandardMaterial({ color: 0xbfc5cc, roughness: 0.9 }));
+  moon.position.x = 0.18;
+  moonPivot.add(moon);
+  earth.mesh.add(moonPivot);
+
+  const halo = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.19, 64),
+    new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
+  earth.mesh.add(halo);
+
+  // Starry backdrop for the solar system view
+  const bgGeo = new THREE.BufferGeometry();
+  const bgPos = new Float32Array(3000 * 3);
+  for (let i = 0; i < 3000; i++) {
+    const v = new THREE.Vector3(gauss(), gauss(), gauss()).normalize().multiplyScalar(300);
+    bgPos.set([v.x, v.y, v.z], i * 3);
+  }
+  bgGeo.setAttribute('position', new THREE.BufferAttribute(bgPos, 3));
+  solar.add(new THREE.Points(bgGeo, new THREE.PointsMaterial({ color: 0x9fb4d0, size: 0.6, sizeAttenuation: false })));
+
+  // ---------- Labels ----------
+  const labelLayer = document.getElementById('labels');
+  const labels = [];
+  function addLabel(obj, text, scope, cls = '') {
+    const el = document.createElement('div');
+    el.className = 'lbl ' + cls;
+    el.textContent = text;
+    labelLayer.appendChild(el);
+    labels.push({ obj, el, scope });
+  }
+  addLabel(sunGal, 'You are here · Sun', 'galaxy', 'sun');
+  addLabel(gcMesh, 'Galactic center', 'galaxy');
+  addLabel(sunSolar, 'Sun', 'solar', 'sun');
+  for (const [name] of planetData) {
+    addLabel(planets[name].mesh, name, 'solar', name === 'Earth' ? 'earth' : '');
+  }
+
+  // ---------- UI ----------
+  const $ = id => document.getElementById(id);
+  const info = {
+    galaxy: {
+      title: 'The Milky Way',
+      body: 'A barred spiral galaxy. The Sun sits about 26,000 light-years from the galactic center, on one of the spiral arms. The star field here is illustrative. Real positions come from ESA\'s Gaia catalog.'
+    },
+    solar: {
+      title: 'Earth: the known living world',
+      body: 'Earth is the only place in the solar system known to host life. Its orbit takes about one year, and the Moon circles it roughly every 27 days. Planet orbits here are approximate circles and sizes are not to scale.'
+    }
+  };
+  let mode = 'galaxy';
+
+  function setMode(m) {
+    mode = m;
+    focusObj = null;
+    orbit.target.set(0, 0, 0);
+    orbit.theta = 0.6;
+    orbit.phi = m === 'galaxy' ? 1.0 : 1.1;
+    orbit.dist = m === 'galaxy' ? 26 : 60;
+    $('btnGal').classList.toggle('on', m === 'galaxy');
+    $('btnSol').classList.toggle('on', m === 'solar');
+    $('legend').style.display = m === 'solar' ? 'flex' : 'none';
+    $('infoTitle').textContent = info[m].title;
+    $('infoBody').textContent = info[m].body;
+  }
+
+  // Focus buttons for planets
+  for (const [name] of planetData) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = () => {
+      focusObj = planets[name].mesh;
+      orbit.dist = Math.max(1.2, planets[name].r * 14);
+      $('infoTitle').textContent = name;
+      $('infoBody').textContent = name === 'Earth' ? info.solar.body : 'Click another planet, or use Reset view to return to the full solar system.';
+    };
+    $('legend').appendChild(b);
+  }
+
+  $('btnGal').onclick = () => setMode('galaxy');
+  $('btnSol').onclick = () => setMode('solar');
+  $('btnReset').onclick = () => setMode(mode);
+
+  const slider = $('time');
+  function yearsToDate(y) {
+    const year = 2000 + y;
+    return `${year.toFixed(2)}`;
+  }
+  function updateReadout() {
+    const y = +slider.value;
+    const days = Math.round(y * 365.25);
+    $('dateLabel').textContent = `Year ${yearsToDate(y)} · ${days >= 0 ? '+' : ''}${days} days from J2000`;
+    const dist = orbit.dist.toFixed(orbit.dist < 10 ? 2 : 1);
+    $('readout').innerHTML =
+      `<div>MODE <b>${mode === 'galaxy' ? 'GALAXY' : 'SOLAR SYSTEM'}</b></div>` +
+      `<div>CAMERA DIST <b>${dist}</b> ${mode === 'galaxy' ? 'kpc' : 'AU'}</div>` +
+      `<div>FOCUS <b>${focusObj ? 'EARTH / PLANET' : 'NONE'}</b></div>`;
+  }
+  slider.addEventListener('input', updateReadout);
+
+  // ---------- Frame loop ----------
+  const tmp = new THREE.Vector3();
+  const scope = { galaxy, solar };
+  const sunPosLabel = tmp;
+
+  function placeLabels() {
+    for (const l of labels) {
+      if (l.scope !== mode) { l.el.style.display = 'none'; continue; }
+      l.obj.getWorldPosition(tmp).project(cam);
+      if (tmp.z > 1 || tmp.z < -1) { l.el.style.display = 'none'; continue; }
+      l.el.style.display = 'block';
+      l.el.style.left = ((tmp.x + 1) / 2 * innerWidth) + 'px';
+      l.el.style.top = ((1 - tmp.y) / 2 * innerHeight) + 'px';
+    }
+  }
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const y = +slider.value;
+    const days = y * 365.25;
+
+    if (mode === 'galaxy') {
+      galGroup.rotation.y += 0.0005;
+    } else {
+      for (const name in planets) {
+        const p = planets[name];
+        const angle = (p.L0 + 360 * y / p.T) * Math.PI / 180;
+        p.pivot.rotation.y = -angle;
+      }
+      moonPivot.rotation.y = -(2 * Math.PI * days / 27.32);
+      halo.material.opacity = 0.4 + 0.2 * Math.sin(performance.now() / 600);
+      halo.lookAt(cam.position);
+      if (focusObj) focusObj.getWorldPosition(orbit.target);
+    }
+
+    scope.galaxy.visible = mode === 'galaxy';
+    scope.solar.visible = mode === 'solar';
+    updateCamera();
+    renderer.render(mode === 'galaxy' ? galaxy : solar, cam);
+    placeLabels();
+    updateReadout();
+  }
+
+  setMode('galaxy');
+  animate();
+})();
+</script>
+</body>
+</html>
