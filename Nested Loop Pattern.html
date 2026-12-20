@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nested Loop Pattern</title>
+<meta name="claude:search" content="Animated visualization of a C++ nested for loop that prints digits 1 to 4 in a 4 by 4 grid. Shows the outer loop variable i, inner loop variable j, the highlighted code line, and the output rows as they are printed. Includes play, pause, step, reset and speed controls.">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9; --surface: #ffffff; --text: #1d2330; --muted: #6b7385;
+  --border: #dfe3ea; --accent: #3b6fd8; --accent-soft: #dbe7fc;
+  --hit: #f2a93b; --hit-soft: #fde9c4; --code-bg: #fbfbfd;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #14171f; --surface: #1d2230; --text: #e6e9f0; --muted: #98a0b3;
+    --border: #2d3446; --accent: #7aa2f7; --accent-soft: #263453;
+    --hit: #f2a93b; --hit-soft: #4a3714; --code-bg: #181c27;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #14171f; --surface: #1d2230; --text: #e6e9f0; --muted: #98a0b3;
+  --border: #2d3446; --accent: #7aa2f7; --accent-soft: #263453;
+  --hit: #f2a93b; --hit-soft: #4a3714; --code-bg: #181c27;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { padding: env(safe-area-inset-top, 0px) 16px env(safe-area-inset-bottom, 0px); min-height: 100vh; }
+main { max-width: 960px; margin: 0 auto; padding: 24px 0; }
+h1 { font-size: 1.4rem; margin: 0 0 4px; }
+.sub { color: var(--muted); margin: 0 0 20px; font-size: 0.95rem; }
+.grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
+@media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.card h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; }
+.code { background: var(--code-bg); border-radius: 8px; padding: 8px 0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85rem; overflow-x: auto; }
+.ln { display: flex; gap: 12px; padding: 2px 12px; white-space: pre; border-left: 3px solid transparent; transition: background .2s; }
+.ln .no { color: var(--muted); width: 1.5em; text-align: right; user-select: none; }
+.ln.active { background: var(--accent-soft); border-left-color: var(--accent); }
+.vars { display: flex; gap: 12px; margin-top: 12px; }
+.var { flex: 1; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; text-align: center; }
+.var span { display: block; font-size: 0.75rem; color: var(--muted); }
+.var b { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 1.4rem; }
+.iter { display: grid; grid-template-columns: auto repeat(4, 1fr); gap: 6px; align-items: center; }
+.iter .lbl { font-size: 0.8rem; color: var(--muted); text-align: right; padding-right: 6px; font-family: ui-monospace, Menlo, monospace; }
+.cell { aspect-ratio: 1.4; border-radius: 8px; border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-family: ui-monospace, Menlo, monospace; font-weight: 600; background: var(--bg); transition: background .2s, transform .2s; }
+.cell.visited { background: var(--accent-soft); }
+.cell.now { background: var(--hit-soft); border-color: var(--hit); transform: scale(1.06); }
+.out { background: #0f1218; color: #d7dde8; border-radius: 8px; padding: 12px 14px; font-family: ui-monospace, Menlo, Consolas, monospace; min-height: 170px; font-size: 1.05rem; line-height: 1.5; }
+.out .row { white-space: pre; }
+.caret { display: inline-block; width: .55em; height: 1.1em; background: var(--hit); vertical-align: text-bottom; animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { to { visibility: hidden; } }
+.status { margin-top: 10px; font-size: 0.92rem; min-height: 2.6em; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .45; cursor: default; }
+.speed { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.9rem; }
+.bar { height: 6px; background: var(--border); border-radius: 3px; margin-top: 14px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.note { color: var(--muted); font-size: 0.85rem; margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nested Loop Pattern</h1>
+  <p class="sub">Watch how the outer loop (i) and inner loop (j) run, and what gets printed.</p>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Code</h2>
+      <div class="code" id="code"></div>
+      <div class="vars">
+        <div class="var"><span>i (outer)</span><b id="vi">-</b></div>
+        <div class="var"><span>j (inner)</span><b id="vj">-</b></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Iteration map (row = i, column = j)</h2>
+      <div class="iter" id="iter"></div>
+      <h2 style="margin-top:18px">Output</h2>
+      <div class="out" id="out"></div>
+    </section>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="status" id="status"></div>
+    <div class="bar"><i id="progress"></i></div>
+    <div class="controls">
+      <button id="reset">Reset</button>
+      <button id="prev">Back</button>
+      <button id="play" class="primary">Play</button>
+      <button id="next">Step</button>
+      <div class="speed">
+        Speed
+        <input type="range" id="speed" min="1" max="10" value="5">
+      </div>
+    </div>
+  </div>
+  <p class="note">The program prints 4 rows of "1234", giving 16 inner iterations in total.</p>
+</main>
+
+<script>
+const LINES = [
+  "#include<iostream>",
+  "using namespace std;",
+  "int main(){",
+  "    for ( int i = 1; i<= 4; i++)",
+  "    {",
+  "        for(int j = 1; j<=4; j++)",
+  "        {",
+  "        cout<< j ;",
+  "        }",
+  "        cout<< endl;",
+  "    }",
+  "    return 0;",
+  "}"
+];
+// 1-based line numbers used in steps
+const L_OUTER = 4, L_INNER = 6, L_PRINT = 8, L_ENDL = 10, L_RET = 12;
+
+// Precompute every step of the program
+const steps = [];
+const rows = [];
+const visited = new Set();
+let cur = "";
+function snap(line, i, j, text) {
+  steps.push({ line, i, j, text, rows: rows.slice(), cur, visited: new Set(visited),
+    cell: (i && j) ? [i, j] : null });
+}
+snap(L_OUTER, null, null, "Program starts. The outer loop begins.");
+for (let i = 1; i <= 4; i++) {
+  snap(L_OUTER, i, null, "Outer loop: i = " + i + ". Start a new row.");
+  for (let j = 1; j <= 4; j++) {
+    visited.add(i + "," + j);
+    snap(L_INNER, i, j, "Inner loop: j = " + j + " (" + j + " <= 4, so run the body).");
+    cur += j;
+    snap(L_PRINT, i, j, "Print j = " + j + ". Row " + i + " so far: " + cur);
+  }
+  rows.push(cur);
+  cur = "";
+  snap(L_ENDL, i, null, "endl moves to a new line. Row " + i + " is done.");
+}
+snap(L_RET, null, null, "Outer loop finished (i = 5, not <= 4). Program returns 0.");
+
+// Build static UI
+const codeEl = document.getElementById("code");
+LINES.forEach((t, k) => {
+  const d = document.createElement("div");
+  d.className = "ln";
+  d.dataset.line = k + 1;
+  const n = document.createElement("span");
+  n.className = "no"; n.textContent = k + 1;
+  const c = document.createElement("span");
+  c.textContent = t;
+  d.append(n, c);
+  codeEl.appendChild(d);
+});
+
+const iterEl = document.getElementById("iter");
+iterEl.innerHTML = "";
+const corner = document.createElement("div");
+iterEl.appendChild(corner);
+for (let j = 1; j <= 4; j++) {
+  const h = document.createElement("div");
+  h.className = "lbl"; h.style.textAlign = "center"; h.textContent = "j=" + j;
+  iterEl.appendChild(h);
+}
+for (let i = 1; i <= 4; i++) {
+  const lbl = document.createElement("div");
+  lbl.className = "lbl"; lbl.textContent = "i=" + i;
+  iterEl.appendChild(lbl);
+  for (let j = 1; j <= 4; j++) {
+    const c = document.createElement("div");
+    c.className = "cell"; c.dataset.key = i + "," + j;
+    c.textContent = j;
+    iterEl.appendChild(c);
+  }
+}
+
+let idx = 0, timer = null;
+const els = {
+  play: document.getElementById("play"), prev: document.getElementById("prev"),
+  next: document.getElementById("next"), reset: document.getElementById("reset"),
+  speed: document.getElementById("speed"), out: document.getElementById("out"),
+  status: document.getElementById("status"), vi: document.getElementById("vi"),
+  vj: document.getElementById("vj"), progress: document.getElementById("progress")
+};
+
+function render() {
+  const s = steps[idx];
+  codeEl.querySelectorAll(".ln").forEach(el => {
+    el.classList.toggle("active", Number(el.dataset.line) === s.line);
+  });
+  els.vi.textContent = s.i ?? "-";
+  els.vj.textContent = s.j ?? "-";
+  iterEl.querySelectorAll(".cell").forEach(el => {
+    el.classList.toggle("visited", s.visited.has(el.dataset.key));
+    el.classList.toggle("now", !!s.cell && el.dataset.key === s.cell.join(","));
+  });
+  els.out.innerHTML = "";
+  s.rows.forEach(r => {
+    const d = document.createElement("div");
+    d.className = "row"; d.textContent = r;
+    els.out.appendChild(d);
+  });
+  const cr = document.createElement("div");
+  cr.className = "row";
+  cr.textContent = s.cur;
+  const caret = document.createElement("span");
+  caret.className = "caret";
+  cr.appendChild(caret);
+  els.out.appendChild(cr);
+  els.status.textContent = s.text;
+  els.progress.style.width = (idx / (steps.length - 1) * 100) + "%";
+  els.prev.disabled = idx === 0;
+  els.next.disabled = idx === steps.length - 1;
+  if (idx === steps.length - 1) stop();
+}
+
+function stop() {
+  clearInterval(timer); timer = null;
+  els.play.textContent = "Play";
+}
+function go(delta) {
+  idx = Math.min(steps.length - 1, Math.max(0, idx + delta));
+  render();
+}
+function togglePlay() {
+  if (timer) { stop(); return; }
+  if (idx === steps.length - 1) idx = 0;
+  els.play.textContent = "Pause";
+  timer = setInterval(() => go(1), 1100 - Number(els.speed.value) * 90);
+}
+els.play.onclick = togglePlay;
+els.next.onclick = () => { stop(); go(1); };
+els.prev.onclick = () => { stop(); go(-1); };
+els.reset.onclick = () => { stop(); idx = 0; render(); };
+els.speed.oninput = () => { if (timer) { stop(); togglePlay(); } };
+
+render();
+</script>
+</body>
+</html>
